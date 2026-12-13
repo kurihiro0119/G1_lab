@@ -3,4 +3,6 @@ build-*/
 logs/*
 !logs/.gitkeep
 tools/.venv/
+__pycache__/
+third_party/mujoco_menagerie/
 .DS_Store

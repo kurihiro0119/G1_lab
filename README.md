@@ -29,7 +29,7 @@ G1_lab/
 ├── src/                     # 自作ツール (下表)
 │   └── common/g1_joints.hpp #   関節インデックスと名前
 ├── scripts/                 # 転送・ビルド・実行・ログ取得 (Makefile から呼ぶ)
-├── tools/                   # Mac 側の解析ツール (uv プロジェクト)
+├── tools/                   # Mac 側の解析・検品・シミュレーション (uv プロジェクト)
 ├── docs/                    # 構成・安全・トラブルシューティング
 ├── experiments/TEMPLATE.md  # 実験記録のテンプレート
 ├── motions/                 # 再生するモーション CSV を置く場所
@@ -129,6 +129,21 @@ make fetch                                        # logs/motion_*.csv (目標と
 - Ctrl+C、`rt/lowstate` の途絶、目標と実際の差が 0.6 rad 超 のときは、その場で制御を返して終わる
 - 音と合わせるときは、画面に `>>> t=0 再生開始` が出た瞬間が CSV の t=0
 - `A='--dq-ff'` で目標の角速度も送る（追従の遅れが減る）。既定は公式サンプルと同じ dq=0
+
+### シミュレーションで先に確かめる（Mac）
+
+実機に流す前に、同じ CSV を MuJoCo の G1 モデルで再生できる。
+```bash
+make sim-model                                   # 初回のみ: G1 モデルを third_party/ に取得 (約 40MB)
+make sim F=motions/g1_signcheck_test.csv         # ビューアで繰り返し再生 (閉じると終了)
+make sim F=motions/g1_signcheck_test.csv S=0.5   # 半分の速さ
+make sim F=motions/x.csv A='--headless'          # 画面なしで調べるだけ
+make sim F=motions/x.csv A='--video out.mp4 --wav motions/x.wav'   # 音付きの動画に書き出す
+```
+- `g1_motion_player` と同じ検査・同じ流し方（50Hz で目標を更新、kp 60 / kd 1.5、`S=` で補間）で動かす
+- 終わると、目標と実際の角度の差の最大、腕と胴・脚・反対の腕が 2cm より近づいた組、接触の有無を表示する
+- `A='--kinematic'` で PD 制御を通さず、CSV の角度をそのまま姿勢にする（向きの確認向き）
+- 実機と違う点: 骨盤を空中に固定している（バランスは見られない）。開始姿勢は CSV の 1 行目。モデルは 29 自由度版で、CSV にない関節は 0 で固定。距離と接触はモデルの当たり形状で測るので、実機の外装とは少し違う
 
 ## ⚠️ 安全上の重要事項
 

@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import math
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DT = 0.02           # CSV の刻み [s]
@@ -52,30 +53,47 @@ JOINTS = {
 }
 
 
-def check(path: Path, dof29: bool) -> bool:
-    """1 ファイルを検査して結果を表示する。FAIL が無ければ True。"""
-    errors: list[str] = []
-    warnings: list[str] = []
-    print(f"CSV: {path}")
+@dataclass
+class Motion:
+    """読み込んだ CSV と検査結果。errors が空なら再生してよい。"""
 
-    def finish() -> bool:
-        for w in warnings:
-            print(f"WARN  {w}")
-        for e in errors[:MAX_LISTED]:
-            print(f"FAIL  {e}")
-        if len(errors) > MAX_LISTED:
-            print(f"FAIL  … ほか {len(errors) - MAX_LISTED} 件")
-        print(f"RESULT: {'FAIL' if errors else 'WARN' if warnings else 'OK'}\n")
-        return not errors
+    path: Path
+    names: list[str] = field(default_factory=list)          # 関節名 (CSV の列順)
+    rows: list[list[float]] = field(default_factory=list)   # rows[行][列] = 角度 [rad]
+    stats: list[tuple[float, float, float, float]] = field(default_factory=list)  # 最小, 最大, 最大速さ, その時刻
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+    @property
+    def duration(self) -> float:
+        return (len(self.rows) - 1) * DT if self.rows else 0.0
+
+    def sample(self, t: float) -> list[float]:
+        """時刻 t [s] の角度 (行の間は線形補間、範囲外は端の行)。"""
+        x = min(max(t / DT, 0.0), len(self.rows) - 1)
+        i = min(int(x), len(self.rows) - 1)
+        j = min(i + 1, len(self.rows) - 1)
+        a = x - i
+        return [p * (1 - a) + q * a for p, q in zip(self.rows[i], self.rows[j])]
+
+
+def load(path: Path, dof29: bool = False) -> Motion:
+    """CSV を読み、形式・角度の範囲・速さを検査する。"""
+    m = Motion(Path(path))
+    errors, warnings = m.errors, m.warnings
 
     try:
-        lines = path.read_text(encoding="utf-8-sig").splitlines()
+        lines = m.path.read_text(encoding="utf-8-sig").splitlines()
     except (OSError, UnicodeDecodeError) as e:
         errors.append(f"ファイルを読めません: {e}")
-        return finish()
+        return m
     if not lines:
         errors.append("空のファイルです")
-        return finish()
+        return m
 
     # --- ヘッダ ---
     header = [c.strip() for c in lines[0].strip().split(",")]
@@ -92,12 +110,12 @@ def check(path: Path, dof29: bool) -> bool:
         else:
             names.append(name)
     if errors:
-        return finish()
+        return m
     for name, (_, _, _, in23) in JOINTS.items():
         if (dof29 or in23) and name not in names:
             errors.append(f"列が足りません: {name}")
     if errors:
-        return finish()
+        return m
 
     # --- データ行 ---
     rows: list[list[float]] = []
@@ -122,13 +140,12 @@ def check(path: Path, dof29: bool) -> bool:
     if len(rows) < 2:
         errors.append("データが 2 行以上必要です")
     if errors:
-        return finish()
+        return m
+    m.names, m.rows = names, rows
 
     # --- 角度の範囲と速さ ---
-    print(f"行数 {len(rows)}  長さ {(len(rows) - 1) * DT:.2f} 秒  関節 {len(names)} 個")
-    print(f"  {'関節':<22} {'番号':>5} {'最小':>9} {'最大':>9} {'最大速さ':>9} {'その時刻':>8}")
     for c, name in enumerate(names):
-        motor, lo, hi, _ = JOINTS[name]
+        _, lo, hi, _ = JOINTS[name]
         lo, hi = lo + LIMIT_MARGIN, hi - LIMIT_MARGIN
         col = [r[c] for r in rows]
         out = [i for i, q in enumerate(col) if q < lo or q > hi]
@@ -148,8 +165,26 @@ def check(path: Path, dof29: bool) -> bool:
             warnings.append(f"{name}: 最初の行が 0 ではありません ({col[0]:+.4f})")
         if abs(col[-1]) > REST_TOL:
             warnings.append(f"{name}: 最後の行が 0 ではありません ({col[-1]:+.4f})")
-        print(f"  {name:<22} {motor:>5} {min(col):>+9.3f} {max(col):>+9.3f} {v_max:>9.2f} {i_max * DT:>8.2f}")
-    return finish()
+        m.stats.append((min(col), max(col), v_max, i_max * DT))
+    return m
+
+
+def report(m: Motion) -> bool:
+    """検査結果を表示する。FAIL が無ければ True。"""
+    print(f"CSV: {m.path}")
+    if m.stats:
+        print(f"行数 {len(m.rows)}  長さ {m.duration:.2f} 秒  関節 {len(m.names)} 個")
+        print(f"  {'関節':<22} {'番号':>5} {'最小':>9} {'最大':>9} {'最大速さ':>9} {'その時刻':>8}")
+        for name, (q_min, q_max, v_max, t_v) in zip(m.names, m.stats):
+            print(f"  {name:<22} {JOINTS[name][0]:>5} {q_min:>+9.3f} {q_max:>+9.3f} {v_max:>9.2f} {t_v:>8.2f}")
+    for w in m.warnings:
+        print(f"WARN  {w}")
+    for e in m.errors[:MAX_LISTED]:
+        print(f"FAIL  {e}")
+    if len(m.errors) > MAX_LISTED:
+        print(f"FAIL  … ほか {len(m.errors) - MAX_LISTED} 件")
+    print(f"RESULT: {'FAIL' if m.errors else 'WARN' if m.warnings else 'OK'}\n")
+    return m.ok
 
 
 def main() -> int:
@@ -157,7 +192,7 @@ def main() -> int:
     ap.add_argument("csv", nargs="+", type=Path)
     ap.add_argument("--dof29", action="store_true", help="29 自由度機 (手首ピッチ・ヨー、腰ロール・ピッチの列も受け付ける)")
     args = ap.parse_args()
-    results = [check(p, args.dof29) for p in args.csv]
+    results = [report(load(p, args.dof29)) for p in args.csv]
     return 0 if all(results) else 1
 
 

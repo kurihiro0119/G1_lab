@@ -5,5 +5,9 @@ description = "Mac-side analysis tools for G1_lab logs"
 requires-python = ">=3.10"
 dependencies = ["pandas>=2.0", "matplotlib>=3.7"]
 
+[project.optional-dependencies]
+# make sim (モーション CSV のシミュレーション再生) だけが使う
+sim = ["mujoco>=3.3", "imageio[ffmpeg]>=2.30"]
+
 [tool.uv]
 package = false
