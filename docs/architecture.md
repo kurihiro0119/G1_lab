@@ -26,7 +26,7 @@
 | 音声・LED | `g1::AudioClient` | サービス `voice` | `g1_audio_led` | 影響なし |
 | 高レベル歩行 | `g1::LocoClient` | サービス `sport` (FSM / 速度指令) | `g1_loco_cli` | Unitree 制御のまま |
 | 腕プリセット | `g1::G1ArmActionClient` | サービス `arm` | `g1_arm_action_cli` | 歩行中 (fsm 500/501/801) のみ |
-| 腕の中レベル制御 | `ChannelPublisher<LowCmd_>` | `rt/arm_sdk` | 公式 `g1_arm7_sdk_dds_example` | 下半身は Unitree 制御のまま、上半身を上書き |
+| 腕の中レベル制御 | `ChannelPublisher<LowCmd_>` | `rt/arm_sdk` | `g1_motion_player` / 公式 `g1_arm7_sdk_dds_example` | 下半身は Unitree 制御のまま、上半身を上書き |
 | 低レベル全身制御 | `ChannelPublisher<LowCmd_>` | `rt/lowcmd` | 公式 `g1_ankle_swing_example` / `g1_dual_arm_example` | **止める必要あり** (要: 吊り下げ) |
 
 ### rt/arm_sdk (中レベル) の要点

@@ -32,6 +32,7 @@ G1_lab/
 ├── tools/                   # Mac 側の解析ツール (uv プロジェクト)
 ├── docs/                    # 構成・安全・トラブルシューティング
 ├── experiments/TEMPLATE.md  # 実験記録のテンプレート
+├── motions/                 # 再生するモーション CSV を置く場所
 ├── logs/                    # 取得したログ (git 管理外)
 ├── docker/Dockerfile        # コンパイル確認環境
 └── third_party/unitree_sdk2 # 公式 SDK
@@ -49,6 +50,7 @@ G1_lab/
 | `g1_audio_led` | TTS 発話・音量・頭部 LED | `make run P=g1_audio_led A='led 0 255 0'` |
 | `g1_loco_cli` | 歩行の対話シェル。速度上限 (vx±0.3, vy±0.2, wz±0.5) と 3 秒の自動停止付き。脱力系の操作は yes を入力して確認 | `make run P=g1_loco_cli` |
 | `g1_arm_action_cli` | 腕のプリセット動作の一覧・実行・解除 | `make run P=g1_arm_action_cli A='list'` |
+| `g1_motion_player` | モーション CSV（時刻＋腕・腰の関節角度）を `rt/arm_sdk` で再生。再生前に CSV を検査し、問題があれば動かさない | `make play F=motions/x.csv S=0.5` |
 
 公式サンプル（記事の `g1_ankle_swing_example` / `g1_dual_arm_example` など）も同時にビルドされ、同じ `make run` で実行できる。一覧は [docs/architecture.md](docs/architecture.md#公式サンプル早見表-buildthird_partyunitree_sdk2bin)。
 
@@ -101,6 +103,32 @@ make plot F=logs/idle_20261005_120000.csv
 ```
 - `A='-j L_Knee R_Knee'` で関節を指定（q/dq/tau/temp の4段）、`A='--summary'` で統計だけ、`A='--save'` で PNG 保存
 - 実機なしで試すなら `make dummy` → `make plot F=logs/dummy.csv`
+
+## モーション CSV の再生（腕・腰）
+
+`motions/` に CSV を置いて再生する。脚は歩行制御のまま、腕と腰だけを `rt/arm_sdk` で上書きする。
+
+**CSV の形**
+- 1 行目はヘッダ。1 列目が `t`、残りは関節名（`waist.yaw`, `left.shoulder_pitch`, `left.shoulder_roll`, `left.shoulder_yaw`, `left.elbow`, `left.wrist_roll`, `right.*` も同じ）。列は名前で対応づける
+- 2 行目からは時刻 [s]（0 から 0.02 刻み = 50Hz）と角度 [rad]
+- 23 自由度機は上の 11 関節を全部そろえる。29 自由度機（`--dof29`）は `waist.roll` `waist.pitch` `*.wrist_pitch` `*.wrist_yaw` を足した 17 関節
+- 角度は可動範囲の両端を 0.05 rad 狭めた範囲、速さは 3.0 rad/s（1 行あたり 0.06 rad）以内。外れていると再生しない
+- 値には符号反転もオフセットも掛けない。肘は 0 で前腕が前に出た姿勢、＋で伸びる（公式モデルの向き。実機では未確認）
+
+**手順**
+```bash
+make check F=motions/g1_signcheck_test.csv        # Mac で検品 (OK / WARN / FAIL)
+make build                                        # 初回と、プログラムを変えたとき
+make run P=g1_loco_cli                            # start で歩行制御 (fsm 500) にする
+make play F=motions/g1_signcheck_test.csv S=0.5   # 検品 → 転送 → 半分の速さで再生
+make play F=motions/g1_signcheck_test.csv         # 等速
+make fetch                                        # logs/motion_*.csv (目標と実際の角度) を取り寄せ
+```
+- `A='--dry-run'` を付けると内部PCで CSV の検査だけ行い、何も送らない
+- 再生の流れ: 今の姿勢のまま制御を受け取る（2 秒）→ 1 行目の姿勢へゆっくり動く → 再生 → 制御を返す（2 秒）
+- Ctrl+C、`rt/lowstate` の途絶、目標と実際の差が 0.6 rad 超 のときは、その場で制御を返して終わる
+- 音と合わせるときは、画面に `>>> t=0 再生開始` が出た瞬間が CSV の t=0
+- `A='--dq-ff'` で目標の角速度も送る（追従の遅れが減る）。既定は公式サンプルと同じ dq=0
 
 ## ⚠️ 安全上の重要事項
 

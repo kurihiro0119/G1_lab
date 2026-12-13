@@ -14,6 +14,7 @@
 | `g1_state_*` / `g1_health_check` / `g1_audio_led` | どの状態でも可 | 指令を送らないので安全 |
 | `g1_loco_cli` | 立位 or 吊り下げ | 速度は上限付き。`damp`/`zero` は立位だと崩れ落ちる |
 | `g1_arm_action_cli` | 歩行制御中 (fsm 500) | 一部の動作は転倒の恐れがある (SDK コメントより)。解除は `release` |
+| `g1_motion_player` | 歩行制御中 (fsm 500) | 新しい CSV は必ず半分の速さ (`S=0.5`) から。腕と胴の衝突は検査しない。腕の届く範囲に人・物を置かない。止めるときは Ctrl+C |
 | `g1_arm*_sdk_dds_example` | 歩行制御中 | 重みの上げ下げをゆっくり。腕の可動範囲に物を置かない |
 | `g1_ankle_swing_example` / `g1_dual_arm_example` | **吊り下げ必須** | 起動時に Unitree の制御が止まり脱力する。終了後は再起動して戻す |
 
